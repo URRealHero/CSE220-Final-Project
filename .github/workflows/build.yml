@@ -1,0 +1,27 @@
+name: Build Scarab
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Build Ubuntu 20.04 toolchain
+        run: docker build -t cse220-prefetch .
+      - name: Compile the memtrace simulator
+        run: >-
+          docker run --rm
+          --user "$(id -u):$(id -g)"
+          -v "$PWD:/work" -w /work
+          cse220-prefetch ./project/build.sh 4

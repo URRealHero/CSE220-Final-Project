@@ -1,104 +1,76 @@
-# Scarab Quick Start Guide
-Install:
-1. Install exact PIN version ([PIN 3.15](https://www.intel.com/content/www/us/en/developer/articles/tool/pin-a-binary-instrumentation-tool-downloads.html))
-2. Export the following paths
-  - `export PIN_ROOT=/path/to/pin-3.15`
-  - `export SCARAB_ENABLE_PT_MEMTRACE=1`
-3. `cd src && make`
+# CSE 220 Final Project — HYBRID Prefetcher
 
-Run:
-1. Copy: `src/PARAMS.sunny_cove` into your run directory and rename to `PARAMS.in`
-2. Run: `src/scarab --frontend memtrace --cbp_trace_r0=<MEMTRACE_FILE>`
+Built on top of [Scarab](https://github.com/litz-lab/scarab) (`lab4b-prefetch`) with no changes to the simulator C/C++ source.
 
-# Scarab
+## Method
 
-Scarab is a cycle accurate simulator for state-of-the-art, high performance,
-multicore chips. Scarab's goal is to be highly accurate, while also being
-fast and easy to work with.
+**HYBRID** combines Scarab's existing `STREAM` and `STRIDEPC` prefetchers on the **Golden Cove** baseline (`src/PARAMS.golden_cove`), retaining its stock LLC stream prefetcher:
 
-##### Simulator Features:
-* Accurate: Scarab is detailed cycle accurate uArchitecture model
-* Fast: 600 KIPS trace-driven, 100 KIPS exec-driven
-* SimPoint Support: Checkpoints, Fast-Forward, Marker Instructions
-* Execute-at-Fetch: Easier support for oracle features, faster development of new features
+- **L1D (`DCACHE`):** `STREAM` -> fills `DCACHE` (default stream settings: 16 buffers, length 16, degree 2, start distance 1, train count 4)
+- **L2 (`MLC`):** `STRIDEPC` -> fills `MLC` (256-entry table, cache-line-indexed, degree 2, distance 16, start distance 4)
+- **LLC (`L1`):** `STREAM` -> fills `LLC` (unchanged from Golden Cove)
 
-##### v.2.0 Release Features:
-* Support for Dynomrio Memtrace and Intel Processor Trace (PT) frontends
-* Wrong-path execution for trace-based frontends (instruction replay)
+This configuration achieves **+4.70% geometric-mean IPC** (`1.0470×`) over Golden Cove across 36 SPEC17 benchmarks (106 Top3 SimPoints) within a **164 KiB** hardware metadata budget.
 
-##### What Code Can Scarab Run?
-* Single-threaded x86\_64 programs that can be run on Intel's [PIN](https://software.intel.com/en-us/articles/pin-a-dynamic-binary-instrumentation-tool)
+## Build
 
-##### Scarab uArchitecture:
-* All typical pipeline stages and out-of-order structures (Fetch, Decode, Rename, Retire, ROB, R/S, and more...)
-* Multicore 
-* Wrong path simulation
-* Cache Hierarchy (Private L1, Private MLC, Private/Shared LLC)
-* Ramulator Memory Simulator (DDR3/4, LPDDR3/4, GDDR5, HBM, WideIO/2, and more...)  
-* Interface to McPat and CACTI for system level power/energy modeling
-* Support for DVFS
-* Latest Branch Predictors and Data Prefetchers (TAGE-SC-L, Stride, Stream, 2dc, GHB, Markov, and more...)
+Clone with submodules and build the memtrace simulator (no Intel PIN required):
 
-##### v.2.0 uArchitecture Extensions:
-* Decoupled Frontend
-* Micro-op Cache
-* Register Renaming (limited GRF/rename stalls)
-* Updated branch predictor and increased recovery accuracy
-* FDIP/UDP prefetcher
-
-##### Code Limitations
-* 32-bit binaries not supported (work in progress)
-* Performance of System Code not modeled
-* No cooperative multithreaded code
-
-##### uArch Limitations
-* No SMT
-* No real OS virtual to physical address translation
-* Shared bus interconnect only (ring, mesh, and others are in progress.)
-
-##### Credits 
-Scarab was created in collaboration with HPS and SAFARI. This project was sponsored by Intel Labs.
-Scarab v.2.0 was created and is currently maintained by UCSC.
-
-The Scarab v.2.0 artifact is the result of our UDP ISCA 2024 paper. If you are using Scarab v.2.0 in your research please cite:
-
-```
-@inproceedings{oh2024udp,
-  author = {Oh, Surim and Xu, Mingsheng and Khan, Tanvir Ahmed and Kasikci, Baris and Litz, Heiner},
-  title = {UDP: Utility-Driven Fetch Directed Instruction Prefetching},
-  booktitle = {Proceedings of the 51st International Symposium on Computer Architecture (ISCA)},
-  series = {ISCA 2024},
-  year = {2024},
-  month = jun,
-}
+```bash
+git clone --recurse-submodules https://github.com/URRealHero/CSE220-Final-Project.git
+cd CSE220-Final-Project
+./project/build.sh 4
 ```
 
-## License & Copyright
-Please see the [LICENSE](LICENSE) for more information.
+Or build inside the provided Ubuntu 20.04 Docker environment:
 
-## Getting Started
+```bash
+docker build -t cse220-prefetch .
+docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/work" -w /work \
+  cse220-prefetch ./project/build.sh 4
+```
 
-1. [System requirements and software prerequisites.](docs/system_requirements.md)
-2. [Compiling Scarab.](docs/compiling-scarab.md)
-3. [Setting up and running auto-verification on Scarab.](docs/verification.md)
-4. Running a single program on Scarab.
-5. Running multiple jobs locally or on a batch system. (coming soon!)
-6. Viewing batch job status and results. (coming soon!)
-7. [Simulating dynamorio memtraces](docs/memtrace.md)
-8. Solutions to common Scarab problems.
+(If you already have the standard Scarab environment with Intel PIN, `cd src && make` also works as usual.)
 
-## Contributing to Scarab
+## Run
 
-Found a bug? [File a bug report.](https://github.com/hpsresearchgroup/scarab/issues/new/choose)
+### Reproduce full SPEC17 results (`scarab-infra`)
 
-Request a new feature? [File a feature request.](https://github.com/hpsresearchgroup/scarab/issues/new/choose)
+Copy [`lab4exp.json`](lab4exp.json) into `scarab-infra/json/`, update `root_dir`, `scarab_path`, and `traces_dir` for your machine, then run:
 
-Have code you would like to commit? [Create a pull request.](https://github.com/hpsresearchgroup/scarab/pulls)
+```bash
+./sci --build-scarab lab4exp
+./sci --sim lab4exp
+```
 
-## Other Resources
+### Run a single trace
 
+```bash
+python3 project/run.py \
+  --trace /path/to/trace.zip \
+  --output results/hybrid-example
+```
 
-1) Auto-generated software documentation can be found [here](docs/doxygen/index.html).
+Defaults: `--config hybrid`, `--inst-limit 60000000`, `--warmup 50000000`.
+Use `--config baseline` for the Golden Cove baseline, or `--inst-limit 100000 --warmup 0` for a quick smoke test.
 
-* Please run this command in this directory to auto-generate documentation files.
-> make -C docs
+Or run Scarab directly (copy `src/PARAMS.golden_cove` to `PARAMS.in` in your run directory):
+
+```bash
+src/build/opt/scarab \
+  --frontend memtrace \
+  --cbp_trace_r0 /path/to/trace.zip \
+  --inst_limit 60000000 --full_warmup 50000000 --warmup 0 --use_fetched_count 1 \
+  --pref_num_dcache_prefetchers 1 \
+  --pref_dcache_prefetchers TYPE_STREAM,DEST_DCACHE \
+  --pref_dl0_fill_dcache 1 \
+  --pref_num_mlc_prefetchers 1 \
+  --pref_mlc_prefetchers TYPE_STRIDEPC,DEST_MLC \
+  --pref_stridepc_table_n 256 \
+  --pref_stridepc_degree 2 \
+  --pref_stridepc_distance 16 \
+  --pref_stridepc_startdis 4 \
+  --pref_stridepc_useloadaddr 0
+```
+
+Experiment descriptor: [`lab4exp.json`](lab4exp.json). Standalone flags: [`project/hybrid.json`](project/hybrid.json).
